@@ -1,0 +1,89 @@
+# CineBook Local Development Infrastructure
+# Lightweight resource limits tuned for an 8 GB RAM development laptop.
+# Start with: docker compose up -d
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cinebook-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cinebook}
+      POSTGRES_USER: ${POSTGRES_USER:-cinebook}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cinebook_dev}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=128MB"
+      - "-c"
+      - "work_mem=4MB"
+      - "-c"
+      - "max_connections=50"
+    volumes:
+      - cinebook_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cinebook} -d ${POSTGRES_DB:-cinebook}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: 512m
+    networks:
+      - cinebook-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: cinebook-redis
+    restart: unless-stopped
+    # noeviction ensures active seat locks are never silently evicted under memory pressure.
+    command:
+      - "redis-server"
+      - "--maxmemory"
+      - "128mb"
+      - "--maxmemory-policy"
+      - "noeviction"
+      - "--appendonly"
+      - "yes"
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - cinebook_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    mem_limit: 192m
+    networks:
+      - cinebook-net
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: cinebook-mailpit
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8025/livez"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    mem_limit: 128m
+    networks:
+      - cinebook-net
+
+volumes:
+  cinebook_postgres_data:
+    name: cinebook_postgres_data
+  cinebook_redis_data:
+    name: cinebook_redis_data
+
+networks:
+  cinebook-net:
+    name: cinebook-net
+    driver: bridge
